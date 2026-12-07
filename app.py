@@ -105,7 +105,7 @@ c1, c2 = st.columns([3, 2])
 with c1:
     st.markdown(
         '<div class="app-title">Banking Semantic FAQ Matcher</div>'
-        '<div class="app-sub">FAQ matching · Real-time semantic search · Banking77</div>',
+        '<div class="app-sub">FAQ matching · Real-time semantic search</div>',
         unsafe_allow_html=True)
 with c2:
     with st.container(key="themebox"):
@@ -129,7 +129,7 @@ k[2].markdown(ui.kpi("📊", "Avg. Confidence", f"{avg_conf * 100:.1f}%" if n el
                      f'Test-set average {stats["mean_score"] * 100:.1f}%', "good"),
               unsafe_allow_html=True)
 k[3].markdown(ui.kpi("⏱️", "Avg. Response Time", f"{avg_ms:.0f} ms" if n else "—",
-                     "per query · this session"), unsafe_allow_html=True)
+                     "Per Query"), unsafe_allow_html=True)
 
 st.write("")
 left, right = st.columns([1.55, 1], gap="medium")
