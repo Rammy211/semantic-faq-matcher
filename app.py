@@ -104,8 +104,8 @@ if stats is None:
 c1, c2 = st.columns([3, 2])
 with c1:
     st.markdown(
-        '<div class="app-title">Semantic FAQ Matcher</div>'
-        '<div class="app-sub">AI-powered FAQ matching · Real-time semantic search · Banking77</div>',
+        '<div class="app-title">Banking Semantic FAQ Matcher</div>'
+        '<div class="app-sub">FAQ matching · Real-time semantic search · Banking77</div>',
         unsafe_allow_html=True)
 with c2:
     with st.container(key="themebox"):
