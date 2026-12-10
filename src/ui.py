@@ -69,7 +69,7 @@ def area_chart(lo, hi, counts, threshold, marks=()):
     tx = X(threshold)
 
     pins = ""
-    for s, cls in list(marks)[-12:]:  # your most recent queries
+    for s, cls in list(marks)[-12:]:
         px = X(min(max(s, lo), hi))
         pins += (f'<line class="pin {cls}" x1="{px:.1f}" x2="{px:.1f}" y1="{T}" y2="{base:.1f}"/>'
                  f'<circle class="pind {cls}" cx="{px:.1f}" cy="{base:.1f}" r="6"/>')
@@ -125,36 +125,6 @@ def result_card(last):
             f'<div class="muted">Semantic similarity: {last["score"]:.3f} cosine · {last["ms"]:.0f} ms</div>'
             f'{note}</div>')
 
-
-def answer_card(last):
-    alts = "".join(f'<div class="alt"><span>{esc(r["question"])}</span><b>{r["score"]:.2f}</b></div>'
-                   for r in last["results"])
-    return (f'<div class="result"><div class="muted">FAQ answer</div>'
-            f'<div class="answer">{esc(last["answer"])}</div>'
-            f'<div class="muted" style="margin-top:.7rem">Other possible matches</div>{alts}</div>')
-
-
-def cat_bars(by_cat):
-    out = ""
-    for i, (name, v) in enumerate(by_cat.items()):
-        pct = v["acc"] * 100
-        out += (f'<div class="cat"><div class="cat-name">{esc(name)}</div>'
-                f'<div class="bar"><div class="fill g{i % 4}" style="width:{pct:.1f}%"></div></div>'
-                f'<div class="cat-pct">{pct:.0f}%</div></div>')
-    return out
-
-
-def model_info(stats, model_name, built):
-    rows = [("Model", model_name),
-            ("Embedding size", f'{stats["dim"]} dimensions'),
-            ("Search", "FAISS · cosine similarity"),
-            ("Index", f'{stats["n_vectors"]:,} vectors'),
-            ("Threshold", f"{CONFIDENCE_THRESHOLD} (high ≥ {HIGH_CONFIDENCE})")]
-    body = "".join(f'<div><span class="k">{k}:</span> {esc(v)}</div>' for k, v in rows)
-    return (f'<div class="model"><span class="tag">Model info</span>'
-            f'<div style="margin-top:.5rem">{body}</div>'
-            f'<div class="good" style="margin-top:.4rem">● Status: Online · Index built {built}</div></div>')
-    
 
 def session_stats(history):
     if not history:
