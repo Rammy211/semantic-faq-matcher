@@ -10,7 +10,11 @@ from src.config import ARTIFACTS_DIR, CONFIDENCE_THRESHOLD
 from src.matcher import FAQMatcher
 from src.theme import build_css
 
-st.set_page_config(page_title="Semantic FAQ Matcher", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(
+    page_title="Semantic FAQ Matcher",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 EXAMPLES = [
     ("Overdraft fees", "What are overdraft fees?"),
@@ -68,16 +72,12 @@ def run_match(query):
         "answer": best["answer"],
         "score": best["score"],
         "ms": round(elapsed_ms, 1),
-        "confident": matcher.is_confident(results, ss.threshold),
+        "confident": best["score"] >= ss.threshold,
         "category": category_of(best["intent"]),
     }
     ss.history.insert(0, entry)
     ss.history = ss.history[:20]
     ss.last = {**entry, "results": results}
-
-
-def submit_match():
-    run_match(ss.search_query)
 
 
 def show_more_answers():
@@ -88,36 +88,48 @@ def reset_session():
     ss.history = []
     ss.last = None
     ss.show_more_answers = False
-    ss.search_query = ""
 
 
-st.markdown(build_css(), unsafe_allow_html=True)
+try:
+    st.markdown(build_css(), unsafe_allow_html=True)
+except Exception:
+    # Keep the app usable if CSS injection encounters a rendering issue.
+    st.markdown("<style></style>", unsafe_allow_html=True)
 
 if stats is None:
     st.error("Run `python -m src.make_stats` first, then refresh this page.")
     st.stop()
 
-header = ui.app_header(stats)
-st.markdown(header, unsafe_allow_html=True)
-
+st.markdown(ui.app_header(stats), unsafe_allow_html=True)
 st.markdown('<div class="dashboard-grid">', unsafe_allow_html=True)
 
 left, right = st.columns([1.36, 1], gap="medium")
 
 with left:
     st.markdown('<div class="search-card panel">', unsafe_allow_html=True)
-    st.markdown('<div class="search-heading"><span class="search-icon">⌕</span></div>', unsafe_allow_html=True)
-    st.text_input(
-        "Ask a banking question",
-        key="search_query",
-        placeholder="Ask a banking question...",
-        label_visibility="collapsed",
-    )
-    st.markdown('<button class="search-send" onclick="document.querySelector(\'[data-testid=\\\"stFormSubmitButton\\\'] button\')?.click()">➤</button>', unsafe_allow_html=True)
+
+    with st.form("banking_search", clear_on_submit=False):
+        query = st.text_input(
+            "Ask a banking question",
+            key="search_query",
+            placeholder="Ask a banking question...",
+            label_visibility="collapsed",
+        )
+        submitted = st.form_submit_button("Search", use_container_width=True)
+        if submitted:
+            run_match(query)
+
     st.markdown('<div class="example-label">Example questions:</div>', unsafe_allow_html=True)
     example_cols = st.columns(4)
-    for col, (label, query) in zip(example_cols, EXAMPLES):
-        col.button(label, key=f"example_{label}", on_click=run_match, args=(query,), use_container_width=True)
+    for col, (label, example_query) in zip(example_cols, EXAMPLES):
+        col.button(
+            label,
+            key=f"example_{label}",
+            on_click=run_match,
+            args=(example_query,),
+            use_container_width=True,
+        )
+
     st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="matched-card panel">', unsafe_allow_html=True)
@@ -129,9 +141,9 @@ with left:
             confidence_class = "matched-high" if result["score"] >= 0.80 else "matched-medium"
             st.markdown(
                 f'<div class="faq-match {confidence_class}">'
-                f'<div class="faq-match-main"><div class="faq-match-title">{ui.esc(result["question"])}</div>'
+                f'<div class="faq-match-main"><div class="faq-match-title">{ui.esc(result["question"])} </div>'
                 f'<div class="faq-match-meta">Confidence · {result["score"] * 100:.0f}%</div>'
-                f'<div class="faq-answer">{ui.esc(result["answer"])}</div></div>'
+                f'<div class="faq-answer">{ui.esc(result["answer"])} </div></div>'
                 f'<div class="rank-badge">♛<span>Rank #{rank}</span></div></div>',
                 unsafe_allow_html=True,
             )
@@ -139,29 +151,42 @@ with left:
             st.button("View More..", key="view_more", on_click=show_more_answers, use_container_width=True)
     else:
         st.markdown('<div class="empty-state">Ask a question to see matched answers.</div>', unsafe_allow_html=True)
+
     st.markdown('</div>', unsafe_allow_html=True)
 
 with right:
     st.markdown('<div class="analytics-card panel">', unsafe_allow_html=True)
     st.markdown('<div class="section-title"><span class="bar-icon">▥</span> Analytics</div>', unsafe_allow_html=True)
 
-    metric_cols = st.columns(3)
     history_count = len(ss.history)
     matched_count = sum(item["confident"] for item in ss.history)
-    avg_confidence = (sum(item["score"] for item in ss.history) / history_count) if history_count else stats["mean_score"]
+    avg_confidence = (
+        sum(item["score"] for item in ss.history) / history_count
+        if history_count
+        else stats["mean_score"]
+    )
 
+    metric_cols = st.columns(3)
     ui.metric_card(metric_cols[0], "database", f'{stats["n_test"]:,}', "Test Queries")
     ui.metric_card(metric_cols[1], "gauge", f"{avg_confidence * 100:.1f}%", "Avg Confidence")
-    ui.metric_card(metric_cols[2], "shield", f"{(matched_count / history_count * 100 if history_count else stats['levels']['high'] / stats['n_test'] * 100):.1f}%", "Matched Queries")
+    ui.metric_card(
+        metric_cols[2],
+        "shield",
+        f"{(matched_count / history_count * 100 if history_count else stats['levels']['high'] / stats['n_test'] * 100):.1f}%",
+        "Matched Queries",
+    )
 
     analytics_cols = st.columns([1, 1.25])
     with analytics_cols[0]:
-        high = stats["levels"]["high"]
-        medium = stats["levels"]["medium"]
-        low = stats["levels"]["low"]
-        total = max(stats["n_test"], 1)
-        st.markdown(ui.confidence_distribution(high, medium, low, total), unsafe_allow_html=True)
-
+        st.markdown(
+            ui.confidence_distribution(
+                stats["levels"]["high"],
+                stats["levels"]["medium"],
+                stats["levels"]["low"],
+                max(stats["n_test"], 1),
+            ),
+            unsafe_allow_html=True,
+        )
     with analytics_cols[1]:
         st.markdown(ui.test_performance_chart(stats), unsafe_allow_html=True)
 
@@ -172,13 +197,30 @@ with right:
 st.markdown('</div>', unsafe_allow_html=True)
 
 st.markdown('<div class="threshold-card panel">', unsafe_allow_html=True)
-st.markdown('<div class="threshold-heading"><span class="threshold-icon">≛</span><strong>Threshold Control</strong><span>Adjust confidence threshold for match acceptance. Higher threshold = fewer but higher-confidence matches.</span></div>', unsafe_allow_html=True)
-threshold = st.slider("Confidence threshold", 0.0, 1.0, float(ss.threshold), 0.01, label_visibility="collapsed")
+st.markdown(
+    '<div class="threshold-heading"><span class="threshold-icon">≛</span><strong>Threshold Control</strong>'
+    '<span>Adjust confidence threshold for match acceptance. Higher threshold = fewer but higher-confidence matches.</span></div>',
+    unsafe_allow_html=True,
+)
+threshold = st.slider(
+    "Confidence threshold",
+    0.0,
+    1.0,
+    float(ss.threshold),
+    0.01,
+    label_visibility="collapsed",
+)
 if threshold != ss.threshold:
     ss.threshold = threshold
-    if ss.history:
-        for item in ss.history:
-            item["confident"] = item["score"] >= threshold
-st.markdown('<div class="threshold-scale"><span>0.0</span><span class="threshold-current">{:.2f}</span><span>1.0</span></div>'.format(ss.threshold), unsafe_allow_html=True)
-st.markdown('<div class="threshold-caption">Current threshold: {:.2f} • Matches below this are flagged for review or escalation to support agent.</div>'.format(ss.threshold), unsafe_allow_html=True)
+    for item in ss.history:
+        item["confident"] = item["score"] >= threshold
+
+st.markdown(
+    f'<div class="threshold-scale"><span>0.0</span><span class="threshold-current">{ss.threshold:.2f}</span><span>1.0</span></div>',
+    unsafe_allow_html=True,
+)
+st.markdown(
+    f'<div class="threshold-caption">Current threshold: {ss.threshold:.2f} • Matches below this are flagged for review or escalation to support agent.</div>',
+    unsafe_allow_html=True,
+)
 st.markdown('</div>', unsafe_allow_html=True)
