@@ -96,87 +96,58 @@ def confidence_distribution(high, medium, low, total, high_threshold=0.80, match
 
 
 def test_performance_chart(stats, threshold=0.55):
-    """Render the test-score histogram as the original filled area chart."""
-    hist = stats.get("hist", {})
-    counts = hist.get("counts", [])
-    lo = float(hist.get("lo", 0.0))
-    hi = float(hist.get("hi", 1.0))
-    if not counts or hi <= lo:
+    """Compare mean test-query similarity for the five highest-ranked FAQ intents."""
+    rank_scores = stats.get("rank_score_percentages")
+    if not rank_scores or len(rank_scores) < 5:
         return (
             '<div class="performance-card"><div class="chart-title">'
             'Test-Set Confidence Scores</div><div class="chart-subtitle">'
-            'No score distribution is available. Run '
-            '<code>python -m src.make_stats</code> to generate it.</div></div>'
+            'Ranked score data is missing. Run '
+            '<code>python -m src.make_stats</code> and refresh the app.</div></div>'
         )
 
+    rank_scores = [max(0.0, min(100.0, float(score))) for score in rank_scores[:5]]
     width, height = 640, 240
-    left, right, top, bottom = 46, 626, 16, 202
-    maximum = max(max(counts), 1)
-    y_max = maximum * 1.12
-
-    def x_for(score):
-        return left + (right - left) * (score - lo) / (hi - lo)
-
-    def y_for(count):
-        return top + (bottom - top) * (1 - count / y_max)
-
-    bin_width = (hi - lo) / len(counts)
-    points = [
-        (x_for(lo + (index + 0.5) * bin_width), y_for(count))
-        for index, count in enumerate(counts)
-    ]
-    line = " L".join(f"{x:.1f},{y:.1f}" for x, y in points)
-    area = (
-        f"M{points[0][0]:.1f},{y_for(0):.1f} L{line} "
-        f"L{points[-1][0]:.1f},{y_for(0):.1f} Z"
-    )
-
+    left, right, top, bottom = 48, 626, 20, 198
+    plot_height = bottom - top
     grid = []
-    for tick in range(5):
-        value = y_max * tick / 4
-        y = y_for(value)
+    for tick in (0, 25, 50, 75, 100):
+        y = bottom - plot_height * tick / 100
         grid.append(
             f'<line class="chart-grid" x1="{left}" x2="{right}" y1="{y:.1f}" y2="{y:.1f}"/>'
-            f'<text class="chart-labels" x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">{round(value)}</text>'
+            f'<text class="chart-labels" x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">{tick}%</text>'
         )
 
-    x_ticks = []
-    tick_step = 0.1
-    first_tick = int(lo / tick_step) + 1
-    last_tick = int(hi / tick_step)
-    for tick in range(first_tick, last_tick + 1):
-        score = tick * tick_step
-        x_ticks.append(
-            f'<text class="chart-labels" x="{x_for(score):.1f}" y="{height - 10}" text-anchor="middle">{score:.1f}</text>'
+    slot_width = (right - left) / 5
+    bar_width = slot_width * 0.52
+    bars = []
+    for index, score in enumerate(rank_scores):
+        center_x = left + slot_width * (index + 0.5)
+        bar_height = plot_height * score / 100
+        bar_y = bottom - bar_height
+        bars.append(
+            f'<rect class="rank-bar rank-bar-{index + 1}" x="{center_x - bar_width / 2:.1f}" '
+            f'y="{bar_y:.1f}" width="{bar_width:.1f}" height="{bar_height:.1f}" rx="5"/>'
+            f'<text class="rank-value" x="{center_x:.1f}" y="{max(top + 12, bar_y - 6):.1f}" '
+            f'text-anchor="middle">{score:.1f}%</text>'
+            f'<text class="chart-labels rank-label" x="{center_x:.1f}" y="{bottom + 20}" '
+            f'text-anchor="middle">Rank #{index + 1}</text>'
         )
 
-    dots = "".join(
-        f'<circle class="score-point" cx="{x:.1f}" cy="{y:.1f}" r="2.5"/>'
-        for x, y in points
-    )
-    marker_score = min(max(float(threshold), lo), hi)
-    marker_x = x_for(marker_score)
-    marker_label_x = min(max(marker_x + 6, left + 4), right - 70)
+    threshold_y = bottom - plot_height * max(0.0, min(100.0, threshold * 100)) / 100
     chart_svg = (
         f'<svg class="performance-svg" viewBox="0 0 {width} {height}" '
-        'role="img" aria-label="Histogram of test-set confidence scores">'
-        '<defs><linearGradient id="scoreFill" x1="0" x2="0" y1="0" y2="1">'
-        '<stop offset="0" style="stop-color:var(--accent);stop-opacity:.5"/>'
-        '<stop offset="1" style="stop-color:var(--accent);stop-opacity:.02"/>'
-        '</linearGradient></defs>'
+        'role="img" aria-label="Mean similarity percentage for FAQ ranks one through five">'
         + "".join(grid)
-        + f'<path d="{area}" fill="url(#scoreFill)"/>'
-        + f'<path class="score-line" d="M{line}"/>'
-        + dots
-        + f'<line class="threshold-marker" x1="{marker_x:.1f}" x2="{marker_x:.1f}" y1="{top}" y2="{bottom}"/>'
-        + f'<text class="threshold-marker-label" x="{marker_label_x:.1f}" y="{top + 11}">threshold {threshold:.2f}</text>'
-        + "".join(x_ticks)
+        + f'<line class="threshold-marker" x1="{left}" x2="{right}" y1="{threshold_y:.1f}" y2="{threshold_y:.1f}"/>'
+        + f'<text class="threshold-marker-label" x="{right - 2}" y="{threshold_y - 4:.1f}" text-anchor="end">threshold {threshold:.2f}</text>'
+        + "".join(bars)
         + "</svg>"
     )
     return (
         '<div class="performance-card">'
         '<div class="chart-title">Test-Set Confidence Scores</div>'
-        f'<div class="chart-subtitle">Distribution across {stats["n_test"]:,} held-out queries</div>'
+        f'<div class="chart-subtitle">Mean similarity for each FAQ rank across {stats["n_test"]:,} held-out queries</div>'
         f'{chart_svg}</div>'
     )
 

@@ -30,6 +30,11 @@ top = sim.max(axis=1)
 per_intent = np.stack([sim[:, labels == i].max(axis=1) for i in range(len(names))], axis=1)
 metrics = rank_metrics(per_intent, y_test)
 
+# Average each rank's best-intent similarity across the held-out test set.
+# These five percentages feed the dashboard's Rank #1..#5 histogram.
+ranked_scores = np.sort(per_intent, axis=1)[:, ::-1][:, :5]
+rank_score_percentages = (ranked_scores.mean(axis=0) * 100).tolist()
+
 lo, hi, bins = 0.4, 1.0, 24
 counts, _ = np.histogram(np.clip(top, lo, hi - 1e-6), bins=bins, range=(lo, hi))
 
@@ -43,6 +48,7 @@ stats = {
     "mrr": metrics["MRR"],
     "mean_score": float(top.mean()),
     "test_scores": [float(score) for score in top],
+    "rank_score_percentages": [float(score) for score in rank_score_percentages],
     "hist": {"lo": lo, "hi": hi, "counts": counts.tolist()},
     "levels": {
         "high": int((top >= HIGH_CONFIDENCE).sum()),
@@ -55,5 +61,6 @@ out = ARTIFACTS_DIR / "dashboard_stats.json"
 out.write_text(json.dumps(stats, indent=2), encoding="utf-8")
 
 print({key: round(value, 4) for key, value in metrics.items()})
+print("Mean similarity by rank (%):", [round(score, 2) for score in rank_score_percentages])
 print("Levels:", stats["levels"])
 print(f"\nSaved {out}")
