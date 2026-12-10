@@ -2,7 +2,7 @@ import faiss
 import numpy as np
 import pandas as pd
 
-from src.config import FAQ_PATH, ARTIFACTS_DIR, TOP_K, CONFIDENCE_THRESHOLD
+from src.config import ARTIFACTS_DIR, CONFIDENCE_THRESHOLD, FAQ_PATH, TOP_K
 from src.embedder import encode
 
 
@@ -14,8 +14,13 @@ class FAQMatcher:
         self.n_neighbors = n_neighbors
 
     def match(self, query, top_k=TOP_K):
+        """Return the best FAQ for each intent, ordered by cosine similarity."""
         q = encode([query]).astype("float32")
-        scores, ids = self.index.search(q, self.n_neighbors)
+        # Search the full index when callers ask for every FAQ, so the UI's
+        # View More list can include all available intents, not just neighbors
+        # that happen to occur in an arbitrary truncated set.
+        search_k = self.index.ntotal if top_k >= len(self.faq) else min(self.n_neighbors, self.index.ntotal)
+        scores, ids = self.index.search(q, search_k)
 
         best = {}
         for score, idx in zip(scores[0], ids[0]):
