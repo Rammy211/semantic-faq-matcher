@@ -18,6 +18,7 @@ EXAMPLES = [
     ("Charged twice", "why did I get charged twice"),
     ("Off-topic", "what's the weather in Paris"),
 ]
+INITIAL_ANSWER_COUNT = 3
 
 
 @st.cache_resource
@@ -39,6 +40,7 @@ ss = st.session_state
 ss.setdefault("theme", "Dark")
 ss.setdefault("history", [])
 ss.setdefault("last", None)
+ss.setdefault("show_more_answers", False)
 
 
 # ---------- Callbacks (run before the page redraws) ----------
@@ -47,8 +49,11 @@ def run_match(query):
     if not query:
         return
     t0 = time.perf_counter()
-    results = matcher.match(query, top_k=3)
+    # Retrieve every FAQ intent so View More can reveal additional matches.
+    results = matcher.match(query, top_k=len(matcher.faq))
     ms = (time.perf_counter() - t0) * 1000
+    if not results:
+        return
     best = results[0]
     entry = {
         "ts": time.time(),
@@ -64,15 +69,21 @@ def run_match(query):
     }
     ss.history.append(entry)
     ss.last = {**entry, "results": results}
+    ss.show_more_answers = False
 
 
 def submit_form():
     run_match(ss.q_input)
 
 
+def show_more_answers():
+    ss.show_more_answers = True
+
+
 def reset_session():
     ss.history = []
     ss.last = None
+    ss.show_more_answers = False
     ss.q_input = ""
 
 # ---------- Page ----------
@@ -159,10 +170,12 @@ with right:
         st.markdown(ui.result_card(ss.last), unsafe_allow_html=True)
 
     with st.container(key="panel_answers"):
-        st.markdown(ui.title("Answers", "Answers for the top 3 matched FAQ questions"),
+        st.markdown(ui.title("Answers", "Answers for the top matched FAQ questions"),
                     unsafe_allow_html=True)
         if ss.last and ss.last["results"]:
-            for rank, result in enumerate(ss.last["results"], start=1):
+            results = ss.last["results"]
+            visible_count = len(results) if ss.show_more_answers else INITIAL_ANSWER_COUNT
+            for rank, result in enumerate(results[:visible_count], start=1):
                 st.markdown(
                     '<div class="result">'
                     f'<div class="muted">Match {rank} · {result["score"]:.3f} similarity</div>'
@@ -171,6 +184,9 @@ with right:
                     '</div>',
                     unsafe_allow_html=True,
                 )
+            if len(results) > INITIAL_ANSWER_COUNT and not ss.show_more_answers:
+                st.button("View More..", key="view_more_answers",
+                          on_click=show_more_answers, use_container_width=True)
         else:
             st.markdown(
                 '<div class="empty">Run a match to see answers for the top 3 FAQ matches.</div>',
