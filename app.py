@@ -7,7 +7,7 @@ import streamlit as st
 
 from src import ui
 from src.categories import category_of
-from src.config import ARTIFACTS_DIR, CONFIDENCE_THRESHOLD, MODEL_NAME
+from src.config import ARTIFACTS_DIR, CONFIDENCE_THRESHOLD
 from src.matcher import FAQMatcher
 from src.theme import THEMES, build_css
 
@@ -138,7 +138,7 @@ with left:
         st.markdown(ui.area_chart(h["lo"], h["hi"], h["counts"], CONFIDENCE_THRESHOLD, marks),
                     unsafe_allow_html=True)
         st.markdown(ui.level_stats(stats["levels"], stats["n_test"]), unsafe_allow_html=True)
-        st.markdown(ui.session_stats(hist), unsafe_allow_html=True)    
+        st.markdown(ui.session_stats(hist), unsafe_allow_html=True)
 
     with st.container(key="panel_top"):
         a, b, c = st.columns([2.4, 1, 1])
@@ -192,9 +192,3 @@ with right:
                 '<div class="empty">Run a match to see answers for the top 3 FAQ matches.</div>',
                 unsafe_allow_html=True,
             )
-
-with right:
-    with st.container(key="panel_model"):
-        built = datetime.fromtimestamp((ARTIFACTS_DIR / "faq.index").stat().st_mtime)
-        st.markdown(ui.model_info(stats, MODEL_NAME, built.strftime("%b %d, %Y %H:%M")),
-                    unsafe_allow_html=True)
