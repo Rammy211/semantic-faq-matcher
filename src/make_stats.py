@@ -9,8 +9,8 @@ from src.config import (ARTIFACTS_DIR, CONFIDENCE_THRESHOLD, FAQ_PATH,
 from src.embedder import encode
 from src.metrics import rank_metrics
 
- test = pd.read_csv(TRAIN_PATH)
-faq = pd.read_csv(TEST_PATH)
+train = pd.read_csv(TRAIN_PATH)
+test = pd.read_csv(TEST_PATH)
 faq_table = pd.read_csv(FAQ_PATH)
 
 n_train = len(train)

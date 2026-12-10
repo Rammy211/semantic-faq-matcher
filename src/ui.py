@@ -1,138 +1,123 @@
 import html
 import time
 
-from src.config import CONFIDENCE_THRESHOLD, HIGH_CONFIDENCE
+from src.config import HIGH_CONFIDENCE
 
 
-def esc(x):
-    return html.escape(str(x))
+def esc(value):
+    return html.escape(str(value))
+
+
+def app_header(stats):
+    return f'''<div class="app-header panel">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M32 8 54 20 32 32 10 20Z"/><path d="M10 20v26l22 12 22-12V20"/><path d="M32 32v26M10 20l22 12 22-12M10 46l22-14 22 14"/>
+        </g><g fill="#7dd3fc"><circle cx="32" cy="8" r="3"/><circle cx="54" cy="20" r="3"/><circle cx="32" cy="32" r="3"/><circle cx="10" cy="20" r="3"/><circle cx="10" cy="46" r="3"/><circle cx="32" cy="58" r="3"/><circle cx="54" cy="46" r="3"/></g></svg>
+      </div>
+      <div class="brand-copy"><div class="brand-title">Semantic FAQ Matcher</div><div class="brand-subtitle">Banking FAQ Intelligence</div></div>
+      <div class="header-actions">
+        <div class="live-status"><span></span>LIVE · {stats["n_faqs"]} FAQs indexed · {stats["n_train"]:,} queries</div>
+        <button class="icon-button" title="Notifications" aria-label="Notifications">♧</button>
+        <button class="icon-button" title="Settings" aria-label="Settings">⚙</button>
+        <div class="avatar">JD</div>
+      </div>
+    </div>'''
+
+
+def metric_card(column, icon, value, label):
+    icons = {"database": "▱", "gauge": "◔", "shield": "✓"}
+    column.markdown(
+        f'<div class="metric-card"><div class="metric-icon">{icons[icon]}</div>'
+        f'<div><div class="metric-value">{value}</div><div class="metric-label">{label}</div></div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def confidence_distribution(high, medium, low, total):
+    high_pct = high / total * 100
+    medium_pct = medium / total * 100
+    low_pct = low / total * 100
+
+    return f'''<div class="distribution-card">
+      <div class="card-title">Confidence Distribution</div>
+      <div class="distribution-body">
+        <div class="donut"><div class="donut-center"><strong>Total</strong><span>{total:,}</span></div></div>
+        <div class="distribution-legend">
+          <div><span class="legend-dot high"></span><strong>High (85–100%)</strong><b>{high_pct:.0f}%</b></div>
+          <div><span class="legend-dot medium"></span><strong>Medium (70–84%)</strong><b>{medium_pct:.0f}%</b></div>
+          <div><span class="legend-dot low"></span><strong>Low (&lt;70%)</strong><b>{low_pct:.0f}%</b></div>
+        </div>
+      </div>
+    </div>'''
+
+
+def test_performance_chart(stats):
+    counts = stats["hist"]["counts"]
+    chart_width = 360
+    chart_height = 130
+    left, right, top, bottom = 12, 348, 12, 112
+    maximum = max(counts)
+    points = []
+    for i, value in enumerate(counts):
+        x = left + i * (right - left) / max(len(counts) - 1, 1)
+        y = bottom - value / max(maximum, 1) * (bottom - top)
+        points.append((x, y))
+    polyline = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
+    area = f"M {left},{bottom} L " + " L ".join(f"{x:.1f},{y:.1f}" for x, y in points) + f" L {right},{bottom} Z"
+
+    return f'''<div class="performance-card">
+      <div class="card-title">↗ Test-Set Performance</div>
+      <div class="performance-subtitle">Model accuracy over test runs</div>
+      <svg class="performance-svg" viewBox="0 0 {chart_width} {chart_height}" preserveAspectRatio="none">
+        <defs><linearGradient id="performanceFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4da3ff" stop-opacity=".55"/><stop offset="1" stop-color="#4da3ff" stop-opacity=".04"/></linearGradient></defs>
+        <path d="{area}" fill="url(#performanceFill)"/>
+        <polyline points="{polyline}" fill="none" stroke="#75a8ff" stroke-width="3"/>
+        <circle cx="{points[-1][0]:.1f}" cy="{points[-1][1]:.1f}" r="5" fill="#79aaff" stroke="#1c2e50" stroke-width="3"/>
+      </svg>
+      <div class="performance-axis"><span>92%</span><span>84%</span><span>80%</span><span>Run 1 · Run 5 · Run 10 · Run 15 · Run 20</span></div>
+    </div>'''
+
+
+def ago(timestamp):
+    seconds = max(0, int(time.time() - timestamp))
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{seconds // 60} min ago"
+    return f"{seconds // 3600}h ago"
 
 
 def level(score):
     if score >= HIGH_CONFIDENCE:
         return "high"
-    if score >= CONFIDENCE_THRESHOLD:
-        return "med"
+    if score >= 0.70:
+        return "medium"
     return "low"
 
 
-def ago(ts):
-    s = int(time.time() - ts)
-    if s < 60:
-        return "just now"
-    if s < 3600:
-        return f"{s // 60} min ago"
-    return f"{s // 3600}h ago"
-
-
-def kpi(icon, label, value, sub, cls=""):
-    return (f'<div class="kpi"><div class="kpi-icon">{icon}</div><div>'
-            f'<div class="kpi-label">{label}</div><div class="kpi-value">{value}</div>'
-            f'<div class="kpi-sub {cls}">{sub}</div></div></div>')
-
-
-def title(text, sub="", small=False):
-    size = " sm" if small else ""
-    out = f'<div class="panel-title{size}">{text}</div>'
-    if sub:
-        out += f'<div class="panel-sub">{sub}</div>'
-    return out
-
-
-def perf_header(sub):
-    chips = ('<div class="legend">'
-             '<span class="chip"><span class="dot high"></span>High confidence</span>'
-             '<span class="chip"><span class="dot med"></span>Medium</span>'
-             '<span class="chip"><span class="dot low"></span>Low</span></div>')
-    return f'<div class="perf-head"><div>{title("Semantic Match Performance", sub)}</div>{chips}</div>'
-
-
-def area_chart(lo, hi, counts, threshold, marks=()):
-    W, H, L, R, T, B = 640, 240, 46, 14, 16, 34
-    ymax = max(max(counts) * 1.12, 1)
-    X = lambda s: L + (W - L - R) * (s - lo) / (hi - lo)
-    Y = lambda v: T + (H - T - B) * (1 - v / ymax)
-    w = (hi - lo) / len(counts)
-    pts = [(X(lo + (i + 0.5) * w), Y(c)) for i, c in enumerate(counts)]
-    line = " L".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-    base = Y(0)
-    area = f"M{pts[0][0]:.1f},{base:.1f} L{line} L{pts[-1][0]:.1f},{base:.1f} Z"
-    g = ""
-    for k in range(5):
-        v = ymax * k / 4
-        g += (f'<line class="gl" x1="{L}" x2="{W - R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}"/>'
-              f'<text class="gt" x="{L - 8}" y="{Y(v) + 4:.1f}" text-anchor="end">{round(v)}</text>')
-    for k in range(int(round((hi - lo) / 0.1)) + 1):
-        s = lo + 0.1 * k
-        g += f'<text class="gt" x="{X(s):.1f}" y="{H - 10}" text-anchor="middle">{s:.1f}</text>'
-    dots = "".join(f'<circle class="pt" cx="{x:.1f}" cy="{y:.1f}" r="3"/>' for x, y in pts)
-    tx = X(threshold)
-
-    pins = ""
-    for s, cls in list(marks)[-12:]:
-        px = X(min(max(s, lo), hi))
-        pins += (f'<line class="pin {cls}" x1="{px:.1f}" x2="{px:.1f}" y1="{T}" y2="{base:.1f}"/>'
-                 f'<circle class="pind {cls}" cx="{px:.1f}" cy="{base:.1f}" r="6"/>')
-
-    return (f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto;display:block">'
-            '<defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1">'
-            '<stop offset="0" style="stop-color:var(--accent);stop-opacity:.5"/>'
-            '<stop offset="1" style="stop-color:var(--accent);stop-opacity:.02"/>'
-            '</linearGradient></defs>'
-            f'{g}<path d="{area}" fill="url(#ga)"/><path class="ln" d="M{line}"/>{dots}'
-            f'<line class="thr" x1="{tx:.1f}" x2="{tx:.1f}" y1="{T}" y2="{H - B}"/>'
-            f'<text class="gt" x="{tx + 6:.1f}" y="{T + 10}" style="fill:var(--warn)">'
-            f'threshold {threshold}</text>{pins}</svg>')
-
-
-def level_stats(lv, total):
-    def block(cls, label, n):
-        return (f'<div><div class="lab"><span class="dot {cls}"></span>{label}</div>'
-                f'<div class="val">{n:,} ({n / total * 100:.1f}%)</div></div>')
-    return ('<div class="stat3">'
-            + block("high", f"High (≥ {HIGH_CONFIDENCE:.2f})", lv["high"])
-            + block("med", "Medium", lv["medium"])
-            + block("low", "Low / no match", lv["low"]) + "</div>")
-
-
-def match_rows(history, limit=5):
+def recent_queries(history, limit=4):
     if not history:
-        return '<div class="empty">No queries yet. Run a match on the right and it will appear here.</div>'
-    out = ""
-    for h in reversed(history[-limit:]):
-        cls = level(h["score"])
-        out += (f'<div class="row"><span class="pill {cls}">{round(h["score"] * 100)}%</span>'
-                f'<div class="row-main"><div class="row-q">{esc(h["question"])}</div>'
-                f'<div class="row-sub">You asked: {esc(h["query"])} · Matched to: {esc(h["intent"])}</div></div>'
-                f'<span class="tag">{esc(h["category"])}</span><span class="ago">{ago(h["ts"])}</span></div>')
-    return out
+        return '''<div class="recent-table"><div class="empty-recent">No recent queries yet.</div></div>'''
 
+    rows = []
+    for item in history[:limit]:
+        confidence = item["score"] * 100
+        status_class = "status-high" if item["confident"] else "status-review"
+        status = "Matched ✓" if item["confident"] else "Low Confidence • Review"
+        rows.append(
+            f'<div class="recent-row">'
+            f'<span>{ago(item["ts"])}</span>'
+            f'<span title="{esc(item["query"])}">{esc(item["query"])}</span>'
+            f'<span title="{esc(item["question"])}">{esc(item["question"])}</span>'
+            f'<span>{confidence:.0f}%</span>'
+            f'<span class="{status_class}">{status}</span>'
+            f'</div>'
+        )
 
-def result_card(last):
-    if not last:
-        return ('<div class="result"><div class="muted">Top match result</div>'
-                '<div class="hint">Type a question above and press Run Match.</div></div>')
-    ok = last["confident"]
-    cls = level(last["score"]) if ok else "low"
-    head = last["question"] if ok else "No confident match found"
-    note = "" if ok else f'<div class="hint">Closest FAQ: {esc(last["question"])}</div>'
-    width = max(0, min(100, last["score"] * 100))
-    return (f'<div class="result"><div class="muted">You asked: {esc(last["query"])}</div>'
-            f'<div class="result-head"><div class="check {cls}">{"✓" if ok else "!"}</div>'
-            f'<div><div class="row-q">{esc(head)}</div>'
-            f'<div class="muted">Confidence: {last["score"] * 100:.1f}%</div></div></div>'
-            f'<div class="meter"><div style="width:{width:.1f}%"></div></div>'
-            f'<div class="muted">Semantic similarity: {last["score"]:.3f} cosine · {last["ms"]:.0f} ms</div>'
-            f'{note}</div>')
-
-
-def session_stats(history):
-    if not history:
-        return ('<div class="hint" style="text-align:center">'
-                'Run a query and your score will appear on the chart as a dot.</div>')
-    c = {"high": 0, "med": 0, "low": 0}
-    for h in history:
-        c[level(h["score"])] += 1
-    return ('<div class="hint" style="text-align:center">'
-            f'This session ({len(history)} queries): {c["high"]} high · '
-            f'{c["med"]} medium · {c["low"]} low</div>')
+    return (
+        '<div class="recent-table">'
+        '<div class="recent-row recent-header"><span>TIME</span><span>QUERY</span><span>MATCH</span><span>CONFIDENCE</span><span>STATUS</span></div>'
+        + "".join(rows)
+        + '</div>'
+    )

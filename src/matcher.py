@@ -14,14 +14,13 @@ class FAQMatcher:
         self.n_neighbors = n_neighbors
 
     def match(self, query, top_k=TOP_K):
-        """Return the top_k best FAQ entries for a user question."""
         q = encode([query]).astype("float32")
         scores, ids = self.index.search(q, self.n_neighbors)
 
-        # Neighbours come back sorted best-first, so the first time we see
-        # an intent, that is its best score.
         best = {}
         for score, idx in zip(scores[0], ids[0]):
+            if idx < 0:
+                continue
             intent_idx = int(self.labels[idx])
             if intent_idx not in best:
                 best[intent_idx] = float(score)
@@ -29,18 +28,16 @@ class FAQMatcher:
         results = []
         for intent_idx, score in list(best.items())[:top_k]:
             row = self.faq.iloc[intent_idx]
-            results.append(
-                {
-                    "intent": row.intent,
-                    "question": row.question,
-                    "answer": row.answer,
-                    "score": round(score, 4),
-                }
-            )
+            results.append({
+                "intent": row.intent,
+                "question": row.question,
+                "answer": row.answer,
+                "score": round(score, 4),
+            })
         return results
 
-    def is_confident(self, results):
-        return bool(results) and results[0]["score"] >= CONFIDENCE_THRESHOLD
+    def is_confident(self, results, threshold=CONFIDENCE_THRESHOLD):
+        return bool(results) and results[0]["score"] >= threshold
 
 
 if __name__ == "__main__":
@@ -51,8 +48,8 @@ if __name__ == "__main__":
         if query.lower() in {"quit", "exit", ""}:
             break
         results = matcher.match(query)
-        for r in results:
-            print(f"  [{r['score']:.3f}] {r['question']}")
+        for result in results:
+            print(f"  [{result['score']:.3f}] {result['question']}")
         if matcher.is_confident(results):
             print(f"\nAnswer: {results[0]['answer']}")
         else:

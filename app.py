@@ -2,58 +2,62 @@ import json
 import time
 from datetime import datetime
 
-import pandas as pd
 import streamlit as st
 
 from src import ui
 from src.categories import category_of
 from src.config import ARTIFACTS_DIR, CONFIDENCE_THRESHOLD
 from src.matcher import FAQMatcher
-from src.theme import THEMES, build_css
+from src.theme import build_css
 
-st.set_page_config(page_title="Semantic FAQ Matcher", layout="wide")
+st.set_page_config(page_title="Semantic FAQ Matcher", layout="wide", initial_sidebar_state="collapsed")
 
 EXAMPLES = [
-    ("Card not arrived", "my card hasnt shown up yet"),
-    ("Charged twice", "why did I get charged twice"),
-    ("Off-topic", "what's the weather in Paris"),
+    ("Overdraft fees", "What are overdraft fees?"),
+    ("Transfer dispute", "How do I dispute a transaction?"),
+    ("Daily limit", "What is the daily transfer limit?"),
+    ("Card frozen", "How do I freeze my card?"),
 ]
-INITIAL_ANSWER_COUNT = 3
 
 
 @st.cache_resource
 def load_matcher():
-    m = FAQMatcher()
-    m.match("warm up")  # load the model once so timings are fair
-    return m
+    matcher = FAQMatcher()
+    matcher.match("warm up")
+    return matcher
 
 
 @st.cache_data
 def load_stats():
     path = ARTIFACTS_DIR / "dashboard_stats.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 matcher = load_matcher()
 stats = load_stats()
 ss = st.session_state
-ss.setdefault("theme", "Dark")
 ss.setdefault("history", [])
 ss.setdefault("last", None)
 ss.setdefault("show_more_answers", False)
+ss.setdefault("threshold", CONFIDENCE_THRESHOLD)
 
 
-# ---------- Callbacks (run before the page redraws) ----------
 def run_match(query):
     query = (query or "").strip()
     if not query:
         return
-    t0 = time.perf_counter()
-    # Retrieve every FAQ intent so View More can reveal additional matches.
+
+    started = time.perf_counter()
     results = matcher.match(query, top_k=len(matcher.faq))
-    ms = (time.perf_counter() - t0) * 1000
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    ss.show_more_answers = False
+
     if not results:
+        ss.last = None
         return
+
     best = results[0]
     entry = {
         "ts": time.time(),
@@ -63,17 +67,17 @@ def run_match(query):
         "question": best["question"],
         "answer": best["answer"],
         "score": best["score"],
-        "ms": round(ms, 1),
-        "confident": matcher.is_confident(results),
+        "ms": round(elapsed_ms, 1),
+        "confident": matcher.is_confident(results, ss.threshold),
         "category": category_of(best["intent"]),
     }
-    ss.history.append(entry)
+    ss.history.insert(0, entry)
+    ss.history = ss.history[:20]
     ss.last = {**entry, "results": results}
-    ss.show_more_answers = False
 
 
-def submit_form():
-    run_match(ss.q_input)
+def submit_match():
+    run_match(ss.search_query)
 
 
 def show_more_answers():
@@ -84,111 +88,97 @@ def reset_session():
     ss.history = []
     ss.last = None
     ss.show_more_answers = False
-    ss.q_input = ""
+    ss.search_query = ""
 
-# ---------- Page ----------
-st.markdown(build_css(ss.theme), unsafe_allow_html=True)
+
+st.markdown(build_css(), unsafe_allow_html=True)
 
 if stats is None:
     st.error("Run `python -m src.make_stats` first, then refresh this page.")
     st.stop()
 
-# Header + theme switcher
-c1, c2 = st.columns([3, 2])
-with c1:
-    st.markdown(
-        '<div class="app-title">Banking Semantic FAQ Matcher</div>'
-        '<div class="app-sub">FAQ matching · Real-time semantic search</div>',
-        unsafe_allow_html=True)
-with c2:
-    with st.container(key="themebox"):
-        st.radio("Theme", list(THEMES), key="theme", horizontal=True,
-                 label_visibility="collapsed")
+header = ui.app_header(stats)
+st.markdown(header, unsafe_allow_html=True)
 
-# KPI cards
-hist = ss.history
-n = len(hist)
-matched = sum(h["confident"] for h in hist)
-avg_conf = sum(h["score"] for h in hist) / n if n else None
-avg_ms = sum(h["ms"] for h in hist) / n if n else None
+st.markdown('<div class="dashboard-grid">', unsafe_allow_html=True)
 
-k = st.columns(4)
-k[0].markdown(ui.kpi("📄", "Total FAQs", f'{stats["n_faqs"]}',
-                     f'{stats["n_train"]:,} example queries indexed'), unsafe_allow_html=True)
-k[1].markdown(ui.kpi("🎯", "Matched Queries", f"{matched}",
-                     f"{matched / n * 100:.1f}% match rate · this session" if n else "Run a query to start",
-                     "good" if n else ""), unsafe_allow_html=True)
-k[2].markdown(ui.kpi("📊", "Avg. Confidence", f"{avg_conf * 100:.1f}%" if n else "—",
-                     f'Test-set average {stats["mean_score"] * 100:.1f}%', "good"),
-              unsafe_allow_html=True)
-k[3].markdown(ui.kpi("⏱️", "Avg. Response Time", f"{avg_ms:.0f} ms" if n else "—",
-                     "Per Query"), unsafe_allow_html=True)
+left, right = st.columns([1.36, 1], gap="medium")
 
-st.write("")
-left, right = st.columns([1.55, 1], gap="medium")
-
-# ---------- Left column ----------
 with left:
-    with st.container(key="panel_perf"):
-        st.markdown(ui.perf_header(
-            f'Top-1 similarity score on {stats["n_test"]:,} test queries · dots = your queries'),
-            unsafe_allow_html=True)
-        h = stats["hist"]
-        marks = [(x["score"], ui.level(x["score"])) for x in hist]
-        st.markdown(ui.area_chart(h["lo"], h["hi"], h["counts"], CONFIDENCE_THRESHOLD, marks),
-                    unsafe_allow_html=True)
-        st.markdown(ui.level_stats(stats["levels"], stats["n_test"]), unsafe_allow_html=True)
-        st.markdown(ui.session_stats(hist), unsafe_allow_html=True)
+    st.markdown('<div class="search-card panel">', unsafe_allow_html=True)
+    st.markdown('<div class="search-heading"><span class="search-icon">⌕</span></div>', unsafe_allow_html=True)
+    st.text_input(
+        "Ask a banking question",
+        key="search_query",
+        placeholder="Ask a banking question...",
+        label_visibility="collapsed",
+    )
+    st.markdown('<button class="search-send" onclick="document.querySelector(\'[data-testid=\\\"stFormSubmitButton\\\'] button\')?.click()">➤</button>', unsafe_allow_html=True)
+    st.markdown('<div class="example-label">Example questions:</div>', unsafe_allow_html=True)
+    example_cols = st.columns(4)
+    for col, (label, query) in zip(example_cols, EXAMPLES):
+        col.button(label, key=f"example_{label}", on_click=run_match, args=(query,), use_container_width=True)
+    st.markdown('</div>', unsafe_allow_html=True)
 
-    with st.container(key="panel_top"):
-        a, b, c = st.columns([2.4, 1, 1])
-        a.markdown(ui.title("Top Matched FAQs", "Your most recent queries in this session"),
-                   unsafe_allow_html=True)
-        csv = (pd.DataFrame(hist).drop(columns=["ts", "answer"]).to_csv(index=False)
-               if hist else "")
-        b.download_button("Export CSV", csv, "session_matches.csv", "text/csv",
-                          disabled=not hist, use_container_width=True)
-        c.button("↻ Reset", key="reset_btn", on_click=reset_session,
-                 disabled=not hist, use_container_width=True)
-        st.markdown(ui.match_rows(hist), unsafe_allow_html=True)
+    st.markdown('<div class="matched-card panel">', unsafe_allow_html=True)
+    st.markdown('<div class="section-title"><span>✦</span> Top 3 Matched FAQs</div>', unsafe_allow_html=True)
 
-# ---------- Right column ----------
-with right:
-    with st.container(key="panel_search"):
-        st.markdown(ui.title("Search & Test"), unsafe_allow_html=True)
-        with st.form("search_form"):
-            f1, f2 = st.columns([3, 1.4])
-            f1.text_input("Query", key="q_input", label_visibility="collapsed",
-                          placeholder="Enter a user question to test matching...")
-            f2.form_submit_button("Run Match →", on_click=submit_form, use_container_width=True)
-
-        ex = st.columns(3)
-        for col, (label, q) in zip(ex, EXAMPLES):
-            col.button(label, key=f"ex_{label}", on_click=run_match, args=(q,),
-                       use_container_width=True)
-
-        st.markdown(ui.result_card(ss.last), unsafe_allow_html=True)
-
-    with st.container(key="panel_answers"):
-        st.markdown(ui.title("Answers", "Answers for the top matched FAQ questions"),
-                    unsafe_allow_html=True)
-        if ss.last and ss.last["results"]:
-            results = ss.last["results"]
-            visible_count = len(results) if ss.show_more_answers else INITIAL_ANSWER_COUNT
-            for rank, result in enumerate(results[:visible_count], start=1):
-                st.markdown(
-                    '<div class="result">'
-                    f'<div class="muted">Match {rank} · {result["score"]:.3f} similarity</div>'
-                    f'<div class="row-q" style="margin-top:.35rem">{ui.esc(result["question"])}</div>'
-                    f'<div class="answer">{ui.esc(result["answer"])}</div>'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
-            if len(results) > INITIAL_ANSWER_COUNT and not ss.show_more_answers:
-                st.button("View More..", key="view_more_answers",
-                          on_click=show_more_answers, use_container_width=True)
-        else:
+    if ss.last:
+        visible = ss.last["results"] if ss.show_more_answers else ss.last["results"][:3]
+        for rank, result in enumerate(visible, 1):
+            confidence_class = "matched-high" if result["score"] >= 0.80 else "matched-medium"
             st.markdown(
-                '<div class="empty">Run a match to see answers for the top 3 FAQ matches.</div>',
+                f'<div class="faq-match {confidence_class}">'
+                f'<div class="faq-match-main"><div class="faq-match-title">{ui.esc(result["question"])}</div>'
+                f'<div class="faq-match-meta">Confidence · {result["score"] * 100:.0f}%</div>'
+                f'<div class="faq-answer">{ui.esc(result["answer"])}</div></div>'
+                f'<div class="rank-badge">♛<span>Rank #{rank}</span></div></div>',
                 unsafe_allow_html=True,
             )
+        if len(ss.last["results"]) > 3 and not ss.show_more_answers:
+            st.button("View More..", key="view_more", on_click=show_more_answers, use_container_width=True)
+    else:
+        st.markdown('<div class="empty-state">Ask a question to see matched answers.</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+
+with right:
+    st.markdown('<div class="analytics-card panel">', unsafe_allow_html=True)
+    st.markdown('<div class="section-title"><span class="bar-icon">▥</span> Analytics</div>', unsafe_allow_html=True)
+
+    metric_cols = st.columns(3)
+    history_count = len(ss.history)
+    matched_count = sum(item["confident"] for item in ss.history)
+    avg_confidence = (sum(item["score"] for item in ss.history) / history_count) if history_count else stats["mean_score"]
+
+    ui.metric_card(metric_cols[0], "database", f'{stats["n_test"]:,}', "Test Queries")
+    ui.metric_card(metric_cols[1], "gauge", f"{avg_confidence * 100:.1f}%", "Avg Confidence")
+    ui.metric_card(metric_cols[2], "shield", f"{(matched_count / history_count * 100 if history_count else stats['levels']['high'] / stats['n_test'] * 100):.1f}%", "Matched Queries")
+
+    analytics_cols = st.columns([1, 1.25])
+    with analytics_cols[0]:
+        high = stats["levels"]["high"]
+        medium = stats["levels"]["medium"]
+        low = stats["levels"]["low"]
+        total = max(stats["n_test"], 1)
+        st.markdown(ui.confidence_distribution(high, medium, low, total), unsafe_allow_html=True)
+
+    with analytics_cols[1]:
+        st.markdown(ui.test_performance_chart(stats), unsafe_allow_html=True)
+
+    st.markdown('<div class="recent-heading"><span>◷</span> Recent Queries</div>', unsafe_allow_html=True)
+    st.markdown(ui.recent_queries(ss.history), unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+
+st.markdown('</div>', unsafe_allow_html=True)
+
+st.markdown('<div class="threshold-card panel">', unsafe_allow_html=True)
+st.markdown('<div class="threshold-heading"><span class="threshold-icon">≛</span><strong>Threshold Control</strong><span>Adjust confidence threshold for match acceptance. Higher threshold = fewer but higher-confidence matches.</span></div>', unsafe_allow_html=True)
+threshold = st.slider("Confidence threshold", 0.0, 1.0, float(ss.threshold), 0.01, label_visibility="collapsed")
+if threshold != ss.threshold:
+    ss.threshold = threshold
+    if ss.history:
+        for item in ss.history:
+            item["confident"] = item["score"] >= threshold
+st.markdown('<div class="threshold-scale"><span>0.0</span><span class="threshold-current">{:.2f}</span><span>1.0</span></div>'.format(ss.threshold), unsafe_allow_html=True)
+st.markdown('<div class="threshold-caption">Current threshold: {:.2f} • Matches below this are flagged for review or escalation to support agent.</div>'.format(ss.threshold), unsafe_allow_html=True)
+st.markdown('</div>', unsafe_allow_html=True)
