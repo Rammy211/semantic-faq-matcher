@@ -187,11 +187,26 @@ with right:
         if ss.show_faq and ss.last:
             st.markdown(ui.answer_card(ss.last), unsafe_allow_html=True)
 
-    with st.container(key="panel_cat"):
-        st.markdown(ui.title("Category Breakdown", "Test accuracy by topic (top-1)"),
+    with st.container(key="panel_answers"):
+        st.markdown(ui.title("Answers", "Answers for the top 3 matched FAQ questions"),
                     unsafe_allow_html=True)
-        st.markdown(ui.cat_bars(stats["by_category"]), unsafe_allow_html=True)
+        if ss.last and ss.last["results"]:
+            for rank, result in enumerate(ss.last["results"], start=1):
+                st.markdown(
+                    '<div class="result">'
+                    f'<div class="muted">Match {rank} · {result["score"]:.3f} similarity</div>'
+                    f'<div class="row-q" style="margin-top:.35rem">{ui.esc(result["question"])}</div>'
+                    f'<div class="answer">{ui.esc(result["answer"])}</div>'
+                    '</div>',
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.markdown(
+                '<div class="empty">Run a match to see answers for the top 3 FAQ matches.</div>',
+                unsafe_allow_html=True,
+            )
 
+with right:
     with st.container(key="panel_model"):
         built = datetime.fromtimestamp((ARTIFACTS_DIR / "faq.index").stat().st_mtime)
         st.markdown(ui.model_info(stats, MODEL_NAME, built.strftime("%b %d, %Y %H:%M")),
