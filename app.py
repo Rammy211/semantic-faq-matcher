@@ -39,8 +39,6 @@ ss = st.session_state
 ss.setdefault("theme", "Dark")
 ss.setdefault("history", [])
 ss.setdefault("last", None)
-ss.setdefault("show_faq", False)
-ss.setdefault("saved_msg", "")
 
 
 # ---------- Callbacks (run before the page redraws) ----------
@@ -66,31 +64,15 @@ def run_match(query):
     }
     ss.history.append(entry)
     ss.last = {**entry, "results": results}
-    ss.show_faq = False
-    ss.saved_msg = ""
 
 
 def submit_form():
     run_match(ss.q_input)
 
 
-def toggle_faq():
-    ss.show_faq = not ss.show_faq
-
-
-def add_to_training():
-    if not ss.last:
-        return
-    path = ARTIFACTS_DIR / "added_queries.csv"
-    row = pd.DataFrame([{"text": ss.last["query"], "category": ss.last["intent"]}])
-    row.to_csv(path, mode="a", header=not path.exists(), index=False)
-    ss.saved_msg = "Saved to artifacts/added_queries.csv"
-
 def reset_session():
     ss.history = []
     ss.last = None
-    ss.show_faq = False
-    ss.saved_msg = ""
     ss.q_input = ""
 
 # ---------- Page ----------
@@ -175,17 +157,6 @@ with right:
                        use_container_width=True)
 
         st.markdown(ui.result_card(ss.last), unsafe_allow_html=True)
-
-        st.markdown(ui.title("Suggested Actions", small=True), unsafe_allow_html=True)
-        b1, b2 = st.columns(2)
-        b1.button("View FAQ", on_click=toggle_faq, disabled=ss.last is None,
-                  use_container_width=True)
-        b2.button("Add to Training Set", on_click=add_to_training, disabled=ss.last is None,
-                  use_container_width=True)
-        if ss.saved_msg:
-            st.caption(ss.saved_msg)
-        if ss.show_faq and ss.last:
-            st.markdown(ui.answer_card(ss.last), unsafe_allow_html=True)
 
     with st.container(key="panel_answers"):
         st.markdown(ui.title("Answers", "Answers for the top 3 matched FAQ questions"),
