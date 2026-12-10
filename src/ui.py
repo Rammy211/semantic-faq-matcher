@@ -1,4 +1,6 @@
 import html
+import time
+from datetime import datetime
 
 from src.config import HIGH_CONFIDENCE
 
@@ -8,7 +10,7 @@ def esc(value):
 
 
 def brand_header(stats):
-    return f'''<div class="brand-header">
+    return '''<div class="brand-header">
       <div class="brand-mark" aria-hidden="true">✦</div>
       <div class="brand-copy"><div class="brand-title">Semantic FAQ Matcher</div>
       <div class="brand-subtitle">Banking FAQ Intelligence</div></div>
@@ -41,6 +43,35 @@ def metric_card(column, icon, value, label):
     )
 
 
+def confidence_levels(stats, threshold, high_threshold=HIGH_CONFIDENCE):
+    """Count test-query confidence tiers using scores when available, histogram otherwise."""
+    test_scores = stats.get("test_scores")
+    if test_scores:
+        high = sum(score >= high_threshold for score in test_scores)
+        medium = sum(threshold <= score < high_threshold for score in test_scores)
+        low = sum(score < threshold for score in test_scores)
+        return {"high": high, "medium": medium, "low": low}
+
+    hist = stats.get("hist", {})
+    counts = hist.get("counts", [])
+    lo = float(hist.get("lo", 0.0))
+    hi = float(hist.get("hi", 1.0))
+    if not counts or hi <= lo:
+        return dict(stats.get("levels", {"high": 0, "medium": 0, "low": 0}))
+
+    bin_width = (hi - lo) / len(counts)
+    levels = {"high": 0, "medium": 0, "low": 0}
+    for index, count in enumerate(counts):
+        score = lo + (index + 0.5) * bin_width
+        if score >= high_threshold:
+            levels["high"] += int(count)
+        elif score >= threshold:
+            levels["medium"] += int(count)
+        else:
+            levels["low"] += int(count)
+    return levels
+
+
 def confidence_distribution(high, medium, low, total, high_threshold=0.80, match_threshold=0.55):
     total = max(total, 1)
     high_pct = high / total * 100
@@ -64,25 +95,28 @@ def confidence_distribution(high, medium, low, total, high_threshold=0.80, match
     </div>'''
 
 
-def test_performance_chart(stats):
+def test_performance_chart(stats, threshold=0.55):
     counts = stats["hist"]["counts"]
-    lo = stats["hist"]["lo"]
-    hi = stats["hist"]["hi"]
-    width, height = 360, 140
-    left, right, top, bottom = 34, 350, 12, 112
+    lo = float(stats["hist"]["lo"])
+    hi = float(stats["hist"]["hi"])
+    width, height = 360, 170
+    left, right, top, bottom = 34, 350, 16, 136
     maximum = max(counts, default=1)
     points = []
-    for i, count in enumerate(counts):
-        x = left + i * (right - left) / max(len(counts) - 1, 1)
+    for index, count in enumerate(counts):
+        x = left + index * (right - left) / max(len(counts) - 1, 1)
         y = bottom - count / max(maximum, 1) * (bottom - top)
         points.append((x, y))
     line = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
-    area = f"M {left},{bottom} L " + " L ".join(f"{x:.1f},{y:.1f}" for x, y in points) + f" L {right},{bottom} Z"
+    area = f"M {left},{bottom} L " + " L ".join(
+        f"{x:.1f},{y:.1f}" for x, y in points
+    ) + f" L {right},{bottom} Z"
     axis = "".join(
-        f'<text x="{left + i * (right-left) / 3:.1f}" y="132" text-anchor="middle">{lo + i * (hi-lo) / 3:.1f}</text>'
-        for i in range(4)
+        f'<text x="{left + index * (right-left) / 3:.1f}" y="160" text-anchor="middle">{lo + index * (hi-lo) / 3:.1f}</text>'
+        for index in range(4)
     )
-    return f'''<div class="chart-card performance-card">
+    threshold_x = left + (max(lo, min(hi, threshold)) - lo) / max(hi - lo, 1e-9) * (right - left)
+    return f'''<div class="performance-card">
       <div class="chart-title">Test-Set Confidence Scores</div>
       <div class="chart-subtitle">Distribution across {stats["n_test"]:,} held-out queries</div>
       <svg class="performance-svg" viewBox="0 0 {width} {height}" role="img" aria-label="Test set confidence score distribution">
@@ -90,6 +124,8 @@ def test_performance_chart(stats):
         <line x1="{left}" y1="{top}" x2="{left}" y2="{bottom}" class="chart-axis"/>
         <line x1="{left}" y1="{bottom}" x2="{right}" y2="{bottom}" class="chart-axis"/>
         <path d="{area}" fill="url(#scoreFill)"/><polyline points="{line}" class="score-line"/>
+        <line x1="{threshold_x:.1f}" y1="{top}" x2="{threshold_x:.1f}" y2="{bottom}" class="threshold-marker"/>
+        <text x="{threshold_x + 4:.1f}" y="{top + 10}" class="threshold-marker-label">{threshold:.2f}</text>
         <g class="chart-labels">{axis}</g>
       </svg>
     </div>'''
@@ -99,15 +135,18 @@ def recent_queries(history, threshold, limit=4):
     if not history:
         return '<div class="recent-empty">Search history will appear here after the first query.</div>'
     rows = []
+    now = time.time()
     for item in history[:limit]:
-        age_seconds = max(0, int(__import__("time").time() - item["ts"]))
-        age = "just now" if age_seconds < 60 else f"{age_seconds // 60} min ago"
+        timestamp = item.get("time") or datetime.fromtimestamp(item["ts"]).strftime("%H:%M:%S")
+        age_seconds = max(0, int(now - item["ts"]))
+        relative_time = "just now" if age_seconds < 60 else f"{age_seconds // 60} min ago"
         confident = item["score"] >= threshold
         status_class = "status-matched" if confident else "status-review"
         status = "Matched ✓" if confident else "Review"
         rows.append(
             '<div class="recent-row">'
-            f'<span>{age}</span><span title="{esc(item["query"])}">{esc(item["query"])}</span>'
+            f'<span title="{relative_time}">{esc(timestamp)}</span>'
+            f'<span title="{esc(item["query"])}">{esc(item["query"])}</span>'
             f'<span title="{esc(item["question"])}">{esc(item["question"])}</span>'
             f'<span>{item["score"] * 100:.0f}%</span><span class="{status_class}">{status}</span>'
             '</div>'

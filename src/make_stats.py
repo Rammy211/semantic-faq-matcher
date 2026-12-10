@@ -42,6 +42,7 @@ stats = {
     "recall5": metrics["Recall@5"],
     "mrr": metrics["MRR"],
     "mean_score": float(top.mean()),
+    "test_scores": [float(score) for score in top],
     "hist": {"lo": lo, "hi": hi, "counts": counts.tolist()},
     "levels": {
         "high": int((top >= HIGH_CONFIDENCE).sum()),

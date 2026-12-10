@@ -2,6 +2,7 @@ import json
 import time
 from datetime import datetime
 
+import pandas as pd
 import streamlit as st
 
 from src import ui
@@ -48,6 +49,8 @@ ss.setdefault("history", [])
 ss.setdefault("last", None)
 ss.setdefault("show_more_answers", False)
 ss.setdefault("threshold", CONFIDENCE_THRESHOLD)
+ss.setdefault("search_query", "")
+ss.setdefault("threshold_control", float(ss.threshold))
 
 
 def run_match(query):
@@ -65,9 +68,10 @@ def run_match(query):
         return
 
     best = results[0]
+    timestamp = time.time()
     entry = {
-        "ts": time.time(),
-        "time": datetime.now().strftime("%H:%M:%S"),
+        "ts": timestamp,
+        "time": datetime.fromtimestamp(timestamp).strftime("%H:%M:%S"),
         "query": query,
         "intent": best["intent"],
         "question": best["question"],
@@ -90,13 +94,21 @@ def reset_session():
     ss.history = []
     ss.last = None
     ss.show_more_answers = False
+    ss.search_query = ""
+
+
+def update_threshold():
+    ss.threshold = float(ss.threshold_control)
+    for item in ss.history:
+        item["confident"] = item["score"] >= ss.threshold
+    if ss.last:
+        ss.last["confident"] = ss.last["score"] >= ss.threshold
 
 
 if stats is None:
     st.error("Run `python -m src.make_stats` first, then refresh this page.")
     st.stop()
 
-ss.setdefault("search_query", "")
 header_left, header_right = st.columns([3.2, 2.8], vertical_alignment="center")
 with header_left:
     st.markdown(ui.brand_header(stats), unsafe_allow_html=True)
@@ -186,12 +198,13 @@ with right:
         ui.metric_card(metric_cols[2], "✓", f"{match_rate * 100:.1f}%", "Matched Queries")
 
         chart_cols = st.columns([1, 1.25], gap="small")
+        levels = ui.confidence_levels(stats, ss.threshold, HIGH_CONFIDENCE)
         with chart_cols[0]:
             st.markdown(
                 ui.confidence_distribution(
-                    stats["levels"]["high"],
-                    stats["levels"]["medium"],
-                    stats["levels"]["low"],
+                    levels["high"],
+                    levels["medium"],
+                    levels["low"],
                     max(stats["n_test"], 1),
                     high_threshold=HIGH_CONFIDENCE,
                     match_threshold=ss.threshold,
@@ -199,35 +212,42 @@ with right:
                 unsafe_allow_html=True,
             )
         with chart_cols[1]:
-            st.markdown(ui.test_performance_chart(stats), unsafe_allow_html=True)
+            with st.container(key="confidence_panel"):
+                st.markdown(
+                    ui.test_performance_chart(stats, threshold=ss.threshold),
+                    unsafe_allow_html=True,
+                )
+                st.slider(
+                    "Confidence threshold",
+                    0.0,
+                    1.0,
+                    float(ss.threshold),
+                    0.01,
+                    label_visibility="collapsed",
+                    key="threshold_control",
+                    on_change=update_threshold,
+                )
+                st.markdown(ui.threshold_caption(ss.threshold), unsafe_allow_html=True)
 
         st.markdown(ui.panel_heading("◷", "Recent Queries", compact=True), unsafe_allow_html=True)
         st.markdown(ui.recent_queries(history, ss.threshold), unsafe_allow_html=True)
-        if history:
-            reset_col, _ = st.columns([1, 3])
-            reset_col.button("Reset session", on_click=reset_session, use_container_width=True)
-
-with st.container(key="threshold_panel"):
-    st.markdown(
-        ui.threshold_heading(
-            "Threshold Control",
-            "Adjust match acceptance. A higher threshold means fewer, higher-confidence matches.",
-        ),
-        unsafe_allow_html=True,
-    )
-    threshold = st.slider(
-        "Confidence threshold",
-        0.0,
-        1.0,
-        float(ss.threshold),
-        0.01,
-        label_visibility="collapsed",
-        key="threshold_slider",
-    )
-    if threshold != ss.threshold:
-        ss.threshold = threshold
-        for item in ss.history:
-            item["confident"] = item["score"] >= threshold
-        if ss.last:
-            ss.last["confident"] = ss.last["score"] >= threshold
-    st.markdown(ui.threshold_caption(ss.threshold), unsafe_allow_html=True)
+        action_cols = st.columns([1, 1, 2])
+        session_csv = (
+            pd.DataFrame(history).drop(columns=["ts"], errors="ignore").to_csv(index=False)
+            if history else ""
+        )
+        action_cols[0].download_button(
+            "Export CSV",
+            session_csv,
+            "session_matches.csv",
+            "text/csv",
+            disabled=not history,
+            use_container_width=True,
+        )
+        action_cols[1].button(
+            "Reset session",
+            key="reset_session_button",
+            on_click=reset_session,
+            disabled=not history,
+            use_container_width=True,
+        )
